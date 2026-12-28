@@ -456,7 +456,7 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
    </div>}
    {recordingState==='transcribing'&&<div className="flex items-center gap-2 text-sm text-sage-700"><span className="recording-spinner" aria-hidden="true"></span>מתמלל…</div>}
    {recordError&&<div role="alert" className="text-sm text-rose-600">{recordError}</div>}
-   {recordNotice&&<div role="status" className={recordNotice==='לא זוהה טקסט'?'fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl bg-slate-800 px-4 py-2 text-sm text-white shadow-lg':'text-xs text-sage-700'}>{recordNotice}</div>}
+   {recordNotice&&<div role="status" className={recordNotice==='לא זוהה טקסט'?'fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl bg-slate-800 px-16 py-8 text-[56px] leading-tight text-center text-white shadow-lg max-w-[90vw] break-words':'text-xs text-sage-700'}>{recordNotice}</div>}
    {Object.keys(L).map(k=><div key={k}><label className="text-sm font-medium text-sage-700 ms-2">{L[k]}</label><textarea className={inp+' priv min-h-[70px]'} value={f.sec[k]} onChange={e=>ch({...f,sec:{...f.sec,[k]:e.target.value}})}/></div>)}</div>
    <div className="noprint rounded-3xl bg-sage-50 p-4 space-y-2 h-fit"><button className="w-full font-bold text-sage-700 flex items-center gap-2" onClick={()=>setPo(!po)}><I n="spark"/>עוזר סיכום ועריכה — הצעות בלבד<span className="ms-auto">{po?'−':'+'}</span></button>
     {po&&<>{!db.key&&<div className="text-sm bg-white rounded-2xl p-3">לא הוגדר מפתח Gemini. <button className="underline text-sage-700" onClick={openSettings}>פתחו הגדרות והדביקו מפתח</button>. בינתיים אפשר לנסות תצוגה מדומה.</div>}
