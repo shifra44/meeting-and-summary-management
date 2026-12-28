@@ -14,6 +14,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="sync.js"></script>
 <link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#648569">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
@@ -49,6 +50,11 @@ body.dark-mode .calendar-day.is-today{background:#514522!important}
 body.dark-mode .calendar-day.is-saturday{background:#334b39!important}
 body.dark-mode .border-sage-100,body.dark-mode .border-sage-200{border-color:#536b58!important}
 @media print{body *{visibility:hidden}#sheet,#sheet *{visibility:visible}#sheet{position:absolute;inset:0;max-height:none!important;box-shadow:none!important}.noprint{display:none!important}}
+
+.recording-pulse{animation:recordingPulse 1.2s ease-in-out infinite}
+@keyframes recordingPulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.35)}50%{box-shadow:0 0 0 9px rgba(220,38,38,0)}}
+.recording-spinner{width:17px;height:17px;border:2px solid #cbd5e1;border-top-color:#648569;border-radius:50%;animation:recordingSpin .8s linear infinite}
+@keyframes recordingSpin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -56,6 +62,9 @@ body.dark-mode .border-sage-100,body.dark-mode .border-sage-200{border-color:#53
 <script type="text/babel">
 const {useState,useEffect,useRef,useMemo}=React;
 const LS='tp_v1', pad=n=>String(n).padStart(2,'0');
+let clinicInstallPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();clinicInstallPrompt=e;window.dispatchEvent(new Event('clinicinstallprompt'))});
+window.addEventListener('appinstalled',()=>{clinicInstallPrompt=null;window.dispatchEvent(new Event('clinicappinstalled'))});
 const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const U=['','א','ב','ג','ד','ה','ו','ז','ח','ט'],T=['','י','כ','ל','מ','נ','ס','ע','פ','צ'],HU=['','ק','ר','ש','ת'];
 function gem(n){let s='';while(n>=400){s+='ת';n-=400}if(n>=100){s+=HU[Math.floor(n/100)];n%=100}
@@ -343,6 +352,53 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
  const [recovered]=useState(()=>readSummaryDraft(a.id,ex));
  const [f,setF]=useState(()=>recovered||summaryData(ex)),[saved,setSaved]=useState(!recovered);
  const [ai,setAi]=useState({busy:false,out:'',err:'',custom:''}),[po,setPo]=useState(true);
+ const [recordingState,setRecordingState]=useState('idle'),[recordingSeconds,setRecordingSeconds]=useState(0),[recordedAudio,setRecordedAudio]=useState(null),[recordError,setRecordError]=useState(''),[recordNotice,setRecordNotice]=useState('');
+ const recorderRef=useRef(null),mediaStreamRef=useRef(null),audioChunksRef=useRef([]),cancelRecordingRef=useRef(false),autoStopRef=useRef(false),oversizeRef=useRef(false),recordingIdRef=useRef(0);
+ const MAX_AUDIO_BYTES=14*1024*1024; // Base64 + JSON overhead keeps the request safely below 20 MB.
+ const releaseMic=()=>{if(mediaStreamRef.current){mediaStreamRef.current.getTracks().forEach(t=>t.stop());mediaStreamRef.current=null}};
+ const stopRecording=automatic=>{if(automatic)autoStopRef.current=true;const r=recorderRef.current;if(r&&r.state!=='inactive'){setRecordingState('stopping');try{r.stop()}catch(e){releaseMic();setRecordingState('idle')}}else releaseMic()};
+ const cancelRecording=()=>{recordingIdRef.current++;cancelRecordingRef.current=true;audioChunksRef.current=[];setRecordedAudio(null);setRecordError('');setRecordNotice('');const r=recorderRef.current;if(r&&r.state!=='inactive'){try{r.stop()}catch(e){}}releaseMic();setRecordingState('idle')};
+ const startRecording=async()=>{
+  if(!db.key){setRecordError('לא הוגדר מפתח Gemini');return}
+  const recordingId=++recordingIdRef.current;setRecordError('');setRecordNotice('');setRecordedAudio(null);setRecordingSeconds(0);cancelRecordingRef.current=false;autoStopRef.current=false;oversizeRef.current=false;audioChunksRef.current=[];
+  if(!navigator.mediaDevices?.getUserMedia){setRecordError('לא ניתן לגשת למיקרופון. יש לאשר הרשאת מיקרופון בסמל שליד שורת הכתובת ולוודא שמחובר מיקרופון.');return}
+  if(!window.MediaRecorder||typeof MediaRecorder.isTypeSupported!=='function'){setRecordError('ההקלטה נתמכת בכרום. פתחו את האתר בדפדפן Chrome כדי להקליט.');return}
+  const mimeType=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'';
+  if(!mimeType){setRecordError('ההקלטה נתמכת בכרום. פתחו את האתר בדפדפן Chrome כדי להקליט.');return}
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(recordingId!==recordingIdRef.current){stream.getTracks().forEach(t=>t.stop());return}mediaStreamRef.current=stream;
+   const recorder=new MediaRecorder(stream,{mimeType});recorderRef.current=recorder;
+   recorder.ondataavailable=e=>{if(recordingId!==recordingIdRef.current)return;if(e.data&&e.data.size){audioChunksRef.current.push(e.data);const size=audioChunksRef.current.reduce((n,c)=>n+c.size,0);if(size>MAX_AUDIO_BYTES){oversizeRef.current=true;if(recorder.state!=='inactive')recorder.stop()}}};
+   recorder.onerror=()=>{if(recordingId!==recordingIdRef.current)return;releaseMic();setRecordingState('idle');setRecordError('אירעה שגיאה בזמן ההקלטה. נסו שוב.')};
+   recorder.onstop=()=>{
+    if(recordingId!==recordingIdRef.current)return;releaseMic();recorderRef.current=null;
+    if(cancelRecordingRef.current){audioChunksRef.current=[];return}
+    const blob=new Blob(audioChunksRef.current,{type:recorder.mimeType||mimeType});audioChunksRef.current=[];
+    if(oversizeRef.current||blob.size>MAX_AUDIO_BYTES){setRecordedAudio(null);setRecordingState('idle');setRecordError('ההקלטה גדולה מדי לשליחה. מגבלת הבקשה היא 20MB; קצרו את ההקלטה ונסו שוב.');return}
+    setRecordedAudio(blob);setRecordingState('ready');
+    if(autoStopRef.current){setRecordNotice('ההקלטה נעצרה אוטומטית לאחר חמש דקות.');autoStopRef.current=false}
+   };
+   recorder.start(1000);setRecordingState('recording');
+  }catch(e){if(recordingId!==recordingIdRef.current)return;releaseMic();setRecordingState('idle');setRecordError('לא ניתן לגשת למיקרופון. לחצו על סמל המנעול או ההגדרות שליד שורת הכתובת, פתחו הרשאות אתר, שנו את הרשאת המיקרופון ל״אפשר״ ורעננו את הדף. ודאו שמחובר מיקרופון.')}
+ };
+ useEffect(()=>{if(recordingState!=='recording')return;const tick=setInterval(()=>setRecordingSeconds(v=>v+1),1000),limit=setTimeout(()=>stopRecording(true),300000);return()=>{clearInterval(tick);clearTimeout(limit)}},[recordingState]);
+ useEffect(()=>()=>{recordingIdRef.current++;cancelRecordingRef.current=true;const r=recorderRef.current;if(r&&r.state!=='inactive'){try{r.stop()}catch(e){}}releaseMic()},[]);
+ const transcribeRecording=async()=>{
+  if(!db.key){setRecordError('לא הוגדר מפתח Gemini');return}
+  if(!recordedAudio)return;
+  setRecordError('');setRecordingState('transcribing');
+  try{
+   const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('לא ניתן לקרוא את קובץ ההקלטה'));reader.readAsDataURL(recordedAudio)});
+   const base64=String(dataUrl).split(',')[1];
+   const endpoint='https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+db.key;
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:recordedAudio.type||'audio/webm',data:base64}},{text:'תמלל את ההקלטה מילה במילה בעברית. החזר רק את הטקסט המדובר, בלי הקדמות, בלי סיכום ובלי סימני עיצוב. אם אין דיבור, החזר טקסט ״לא זוהה טקסט״.'}]}]})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'שגיאה בשליחת ההקלטה');
+   const transcript=(result.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim()||'לא זוהה טקסט';
+   const latest=fRef.current;ch({...latest,free:(latest.free?latest.free+'\n':'')+transcript});
+   setRecordedAudio(null);setRecordingState('idle');setRecordNotice('התמלול נוסף לסוף הטקסט החופשי.');
+  }catch(e){setRecordingState('ready');setRecordError('התמלול נכשל: '+(e.message||'שגיאה לא ידועה'))}
+ };
+
  const fRef=useRef(f),dirty=useRef(!!recovered);
  const ch=p=>{fRef.current=p;dirty.current=true;setF(p);setSaved(false);onDirty(true);try{localStorage.setItem(DRAFT,JSON.stringify(p))}catch(e){}};
  const flush=()=>{if(!dirty.current)return;const latest=fRef.current;
@@ -371,7 +427,29 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
   <div className="flex flex-wrap items-center justify-between gap-2 mb-4 bg-sage-50 rounded-2xl px-4 py-3"><div><b className="priv">{cname(a.client)}</b> · {fullDate(a.date)} · <span dir="ltr">{a.start}–{a.end}</span></div>
    <div className="noprint flex items-center gap-2"><span className="text-xs text-slate-400">{saved?'נשמר בדפדפן ✓':'טרם נשמר בדפדפן'}</span><button className={sec+' flex items-center gap-1'} onClick={()=>print()}><I n="print" s={16}/>הדפסה / PDF</button></div></div>
   <div className="grid md:grid-cols-3 gap-4"><div className="md:col-span-2 space-y-3">
-   <textarea className={inp+' priv min-h-[110px]'} placeholder="כתיבה חופשית…" value={f.free} onChange={e=>ch({...f,free:e.target.value})}/>
+   <div className="flex items-start gap-2">
+    <div className="relative group shrink-0">
+     {recordingState==='idle'||recordingState==='recording'?<button type="button" onClick={recordingState==='recording'?()=>stopRecording(false):startRecording} title="הקלט כדי לתמלל" aria-label="הקלט כדי לתמלל" className={'w-11 h-11 rounded-full flex items-center justify-center text-white shadow-sm '+(recordingState==='recording'?'bg-red-600 recording-pulse':'bg-sage-600 hover:bg-sage-700')}>
+      <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+     </button>:null}
+     <span className="pointer-events-none absolute left-12 top-1 z-10 hidden whitespace-nowrap rounded-lg bg-slate-800 px-2 py-1 text-xs text-white group-hover:block">הקלט כדי לתמלל</span>
+    </div>
+    <textarea className={inp+' priv min-h-[110px] flex-1'} placeholder="כתיבה חופשית…" value={f.free} onChange={e=>ch({...f,free:e.target.value})}/>
+   </div>
+   {recordingState==='recording'&&<div className="flex flex-wrap items-center gap-2 text-sm">
+    <span className="font-semibold text-red-600 tabular-nums">{Math.floor(recordingSeconds/60)}:{String(recordingSeconds%60).padStart(2,'0')}</span>
+    <button type="button" className={sec+' !py-1 text-sm'} onClick={()=>stopRecording(false)}>עצור</button>
+    <button type="button" className={sec+' !py-1 text-sm'} onClick={cancelRecording}>בטל</button>
+   </div>}
+   {recordingState==='stopping'&&<div className="text-sm text-slate-500">מסיים הקלטה…</div>}
+   {recordingState==='ready'&&<div className="flex flex-wrap items-center gap-2 text-sm">
+    <span className="text-sage-700">ההקלטה מוכנה לתמלול</span>
+    <button type="button" className={pri+' !py-1 text-sm'} onClick={transcribeRecording}>תמלל</button>
+    <button type="button" className={sec+' !py-1 text-sm'} onClick={cancelRecording}>בטל</button>
+   </div>}
+   {recordingState==='transcribing'&&<div className="flex items-center gap-2 text-sm text-sage-700"><span className="recording-spinner" aria-hidden="true"></span>מתמלל…</div>}
+   {recordError&&<div role="alert" className="text-sm text-rose-600">{recordError}</div>}
+   {recordNotice&&<div className="text-xs text-sage-700">{recordNotice}</div>}
    {Object.keys(L).map(k=><div key={k}><label className="text-sm font-medium text-sage-700 ms-2">{L[k]}</label><textarea className={inp+' priv min-h-[70px]'} value={f.sec[k]} onChange={e=>ch({...f,sec:{...f.sec,[k]:e.target.value}})}/></div>)}</div>
    <div className="noprint rounded-3xl bg-sage-50 p-4 space-y-2 h-fit"><button className="w-full font-bold text-sage-700 flex items-center gap-2" onClick={()=>setPo(!po)}><I n="spark"/>עוזר סיכום ועריכה — הצעות בלבד<span className="ms-auto">{po?'−':'+'}</span></button>
     {po&&<>{!db.key&&<div className="text-sm bg-white rounded-2xl p-3">לא הוגדר מפתח Gemini. <button className="underline text-sage-700" onClick={openSettings}>פתחו הגדרות והדביקו מפתח</button>. בינתיים אפשר לנסות תצוגה מדומה.</div>}
@@ -385,7 +463,7 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
     {ai.fill&&<div className="space-y-2 bg-white rounded-3xl p-3 border border-sage-200"><div className="text-xs text-sage-600">הצעות לשדות מהכתיבה החופשית — עברו עליהן לפני מילוי. שדות שכבר כתבתם לא ישתנו.</div>
      {Object.keys(L).map(k=><div key={k} className="space-y-1"><div className="text-sm font-medium text-sage-700">{L[k]}</div>{ai.fill[k]?<div className="priv text-sm whitespace-pre-wrap">{ai.fill[k]}</div>:<div className="text-xs text-slate-400">אין מספיק מידע בטקסט — השדה יישאר ריק</div>}{ai.fill[k]&&(f.sec[k]?<div className="text-xs text-slate-400">השדה כבר מכיל טקסט ולא יידרס</div>:<button className={pri+' !py-1 text-sm'} onClick={()=>{ch({...f,sec:{...f.sec,[k]:ai.fill[k]}});setAi(a2=>({...a2,fill:{...a2.fill,[k]:''}}))}}>מלא שדה זה</button>)}</div>)}
      <div className="flex flex-wrap gap-2"><button className={pri+' !py-1 text-sm'} disabled={!Object.keys(L).some(k=>ai.fill[k]&&!f.sec[k])} onClick={()=>{const ns={...f.sec};Object.keys(L).forEach(k=>{if(ai.fill[k]&&!ns[k])ns[k]=ai.fill[k]});ch({...f,sec:ns});setAi(a2=>({...a2,fill:null}))}}>מלא את כל השדות הריקים</button><button className={sec+' !py-1 text-sm'} onClick={()=>setAi(a2=>({...a2,fill:null}))}>סגור הצעות</button></div></div>}</>}
-    <p className="text-xs text-slate-400">הטקסט נשלח ל־Google Gemini בעת הלחיצה בלבד. שקלו להימנע משמות מזהים.</p></div></div></Modal>}
+    <p className="text-xs text-slate-400">הטקסט נשלח ל־Google Gemini בעת הלחיצה בלבד. ההקלטה נשלחת ל-Google Gemini רק בלחיצה על תמלל. שקלו להימנע משמות מזהים.</p></div></div></Modal>}
 
 function deletionPlan(db,{kind,id}){
  const isClient=kind==='client',isSummary=kind==='summary';
@@ -472,6 +550,18 @@ function Sums({db,setModal,cname,setDeletion}){const E={q:'',client:'',month:'',
 
 function Settings({db,up,setDb,toast,sync,connect,saveDrive,pull,eng,localCopies,unsaved,setCopies,onClose}){const fr=useRef(),[keyOpen,setKeyOpen]=useState(false),[keyDraft,setKeyDraft]=useState(db.key||'');
  const [backups,setBackups]=useState(null);
+ const [installPrompt,setInstallPrompt]=useState(()=>clinicInstallPrompt),[installMessage,setInstallMessage]=useState('');
+ const appInstalled=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ const [installed,setInstalled]=useState(()=>appInstalled());
+ useEffect(()=>{const promptReady=()=>setInstallPrompt(clinicInstallPrompt),done=()=>{setInstalled(true);setInstallPrompt(null);setInstallMessage('האתר מותקן')};window.addEventListener('clinicinstallprompt',promptReady);window.addEventListener('clinicappinstalled',done);return()=>{window.removeEventListener('clinicinstallprompt',promptReady);window.removeEventListener('clinicappinstalled',done)}},[]);
+ const installShortcut=async()=>{
+  if(appInstalled()){setInstalled(true);setInstallMessage('האתר מותקן');return}
+  const prompt=clinicInstallPrompt||installPrompt;
+  if(prompt){try{await prompt.prompt();const choice=await prompt.userChoice;clinicInstallPrompt=null;setInstallPrompt(null);if(choice?.outcome==='accepted'){setInstalled(true);setInstallMessage('האתר מותקן')}else setInstallMessage('ההתקנה לא הושלמה. אפשר לנסות שוב מתפריט הדפדפן.')}catch(e){setInstallMessage('לא ניתן לפתוח את חלון ההתקנה. השתמשו בהוראות הידניות שבהמשך.')}return}
+  const android=/Android/i.test(navigator.userAgent);
+  setInstallMessage(android?'באנדרואיד (Chrome):\n1. פתחו את תפריט ⋮ של Chrome.\n2. בחרו ״הוסף למסך הבית״ (או ״התקנת אפליקציה״) ואשרו.':'ב-Windows (Chrome):\n1. פתחו את תפריט ⋮ של Chrome.\n2. בחרו ״שמור ופרסם״ ואז ״התקן דף כאפליקציה״. אם האפשרות אינה מופיעה, בחרו ״צור קיצור דרך״ וסמנו ״פתח כחלון״.');
+ };
+
  useEffect(()=>{let on=true;if(sync.s==='ok')eng.listBackups().then(l=>on&&setBackups(l)).catch(()=>on&&setBackups([]));else setBackups(null);return()=>{on=false}},[sync.s]);
  const exp=()=>{const b=new Blob([JSON.stringify(synced(db),null,1)],{type:'application/json'}),a=document.createElement('a'),n=new Date();a.href=URL.createObjectURL(b);a.download=`backup-${iso(n)}-${pad(n.getHours())}${pad(n.getMinutes())}.json`;a.click()};
  const imp=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result),clean=assertClinicData(d);setDb({...clean,clients:assignPatientColors(clean.clients),key:clean.key||db.key,gcid:DEF_CID,notified:db.notified||{}});toast('הנתונים שוחזרו',false);onClose()}catch(x){alert('קובץ הגיבוי אינו תקין')}};r.readAsText(f)};
@@ -504,6 +594,11 @@ function Settings({db,up,setDb,toast,sync,connect,saveDrive,pull,eng,localCopies
     <div className="flex gap-2"><button className={sec+' !py-1 text-sm'} onClick={()=>dlCopy(item,i)}>הורדה</button><button className={btn+'bg-rose-50 text-rose-600 !py-1 text-sm'} onClick={()=>(!extra||confirm('בעותק יש נתונים שאינם קיימים בנתונים הנוכחיים. למחוק בכל זאת?'))&&setCopies(localCopies.filter((_,k)=>k!==i))}>מחיקה</button></div></div>})}
    {localCopies.length>1&&<button className={btn+'bg-rose-50 text-rose-600 !py-1 text-sm'} onClick={()=>confirm('למחוק את כל עותקי הביטחון?')&&setCopies([])}>מחיקת כל העותקים</button>}</section>
   <section className={hr}><H3>עוזר Gemini</H3><button className={sec+' w-full'} onClick={()=>{setKeyDraft(db.key||'');setKeyOpen(true)}}>הזנת מפתח API</button><p className="text-xs text-slate-500">המפתח נשמר בהגדרות האתר ונכלל בגיבוי ל-Drive ובקובץ הייצוא.</p></section>
+  <section className={hr}><H3>קיצור דרך לשולחן העבודה (Windows / Android)</H3>
+   <button className={pri+' w-full'} onClick={installShortcut}>{installed?'האתר מותקן':'התקנה / יצירת קיצור דרך'}</button>
+   {installMessage&&<div className="rounded-2xl bg-sage-50 p-3 text-sm whitespace-pre-line text-slate-700">{installMessage}</div>}
+   <p className="text-xs text-slate-500">האתר אינו יכול ליצור קיצור דרך בעצמו או לכפות פתיחה בכרום; ההתקנה מתבצעת דרך הדפדפן. ב-Windows קיצור דרך שנוצר ב-Chrome נפתח בחלון של Chrome, ובאנדרואיד הוא נפתח כאפליקציית ווב של Chrome. אם דפדפן אחר מוגדר כברירת מחדל, אופן הפתיחה תלוי בו.</p>
+  </section>
   {keyOpen&&<div className="clinic-modal fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4"><div className="soft bg-white rounded-3xl p-5 w-full max-w-md space-y-3"><div className="flex justify-between items-center"><h3 className="font-bold text-slate-700">מפתח Gemini API</h3><button className="p-2" onClick={()=>setKeyOpen(false)}><I n="x"/></button></div><input type="password" dir="ltr" autoComplete="off" className={inp} value={keyDraft} onChange={e=>setKeyDraft(e.target.value)} placeholder="AIza…"/><div className="flex gap-2"><button className={pri+' flex-1'} onClick={()=>{up({key:keyDraft.trim()});setKeyOpen(false);toast('מפתח Gemini נשמר',false)}}>שמירה</button><button className={sec} onClick={()=>setKeyOpen(false)}>ביטול</button></div></div></div>}
 
  </div></Modal>}
