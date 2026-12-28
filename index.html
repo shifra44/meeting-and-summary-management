@@ -20,11 +20,6 @@
 <style>
 body{font-family:'Heebo',sans-serif;background:#FAF9F6;color:#475569}
 body.privacy .priv{filter:blur(7px);user-select:none}
-.clinic-app[data-warning]{--warning-height:4rem;padding-top:var(--warning-height)}
-.clinic-app[data-warning] .clinic-modal{top:var(--warning-height)}
-.clinic-app[data-warning] .clinic-modal-panel{max-height:min(92vh,calc(100dvh - var(--warning-height) - 2rem))}
-@media(max-width:767px){.clinic-app[data-warning] .clinic-nav{top:var(--warning-height)}}
-@media print{.clinic-app[data-warning]{padding-top:0}}
 .soft{box-shadow:0 8px 30px rgba(100,133,105,.10)}
 .calendar-days{grid-template-columns:repeat(7,minmax(0,1fr))}
 .calendar-day.is-saturday{background:#E3EBDF}
@@ -182,14 +177,7 @@ function readSummaryDraft(id,stored){
  }catch{return null}
 }
 function WarningBubble({title,detail,onRetry}){
- const bar=useRef(null);
- useEffect(()=>{
-  const node=bar.current,parent=node.parentElement;
-  const size=()=>parent.style.setProperty('--warning-height',`${node.offsetHeight}px`);
-  size();const observer=window.ResizeObserver?new ResizeObserver(size):null;observer?.observe(node);
-  return()=>{observer?.disconnect();parent.style.removeProperty('--warning-height')};
- },[]);
- return <div ref={bar} className="pointer-events-none fixed top-0 inset-x-0 z-[70] flex justify-center px-3 py-2 noprint">
+ return <div className="pointer-events-none fixed top-0 inset-x-0 z-[70] flex justify-center px-3 py-2 noprint">
   <div role="alert" className="warning-bubble pointer-events-auto max-w-2xl rounded-[2rem] border border-rose-800 bg-rose-700 text-white text-center px-5 py-2 shadow-lg">
    {title&&<p className="font-bold">{title}</p>}{(detail||onRetry)&&<p className={title?'text-xs sm:text-sm':'text-sm font-medium'}>{detail}{onRetry&&<button type="button" className="underline font-bold ms-2" onClick={onRetry}>התחברות מחדש</button>}</p>}
   </div>
