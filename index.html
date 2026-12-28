@@ -270,7 +270,10 @@ function App({onLock}){
    <NavB id="cal" ic="cal" t="יומן ופגישות"/><NavB id="clients" ic="users" t="מטופלים"/><NavB id="sums" ic="file" t="סיכומי פגישות"/>
    <div className="mt-auto pt-4 flex items-center justify-center gap-3"><a href="privacy.html" target="_blank" rel="noopener" className="text-xs text-slate-400 hover:text-sage-600 underline">מדיניות פרטיות</a><button type="button" aria-label="הגדרות תצוגה" title="הגדרות תצוגה" onClick={()=>setModal({t:'preferences'})} className="rounded-full p-2 text-sage-700 hover:bg-sage-100"><I n="gear" s={20}/></button></div></aside>
   <main className="flex-1 min-w-0 p-4 md:py-4 md:pl-4 md:pr-0">
-   <div className="clinic-toolbar flex flex-wrap items-center gap-2 mb-4 bg-white soft rounded-full px-4 py-2">
+   {page==='cal'&&<Cal {...{db,month,setMonth,setModal,cname}}/>}
+   {page==='clients'&&<Clients {...{db,setModal,setDeletion}}/>}
+   {page==='sums'&&<Sums {...{db,setModal,cname,setDeletion}}/>}
+   <div className="clinic-toolbar flex flex-wrap items-center gap-2 mt-4 bg-white soft rounded-full px-4 py-2">
     <button className="md:hidden p-2" onClick={()=>setNav(!nav)}><I n="menu"/></button><div className="flex-1"/>
     <button onClick={()=>setPriv(!priv)} className={btn+'flex items-center gap-2 '+(priv?'bg-sage-600 text-white':'bg-sage-100 text-sage-700')} title="Alt+P"><I n="eye"/>מצב פרטיות</button>
     <div className="relative"><button onClick={()=>setPop(!pop)} className={sec+' flex items-center gap-2'}><I n="bell"/>{db.notif.on?`התראות: ${db.notif.lead} דק׳`:'התראות כבויות'}</button>
@@ -282,9 +285,6 @@ function App({onLock}){
       <button className={sec+' w-full'} onClick={testN}>שלח התראת בדיקה</button>
       <p className="text-xs text-slate-500">{'Notification' in window?{granted:'ההרשאה אושרה ✓',denied:'ההרשאה נחסמה — יש לאפשר בהגדרות האתר בדפדפן',default:'טרם אושרה הרשאה — לחצי "אפשר התראות במחשב"'}[Notification.permission]:'הדפדפן אינו תומך בהתראות'}. ההתראות מגיעות רק כשהאתר פתוח בדפדפן. באייפון: הוסיפי את האתר למסך הבית.</p></div>}</div>
     <button onClick={()=>setModal({t:'settings'})} className={sec+' flex items-center gap-2'}><I n="file"/>גיבוי</button><button onClick={()=>['ok','saving','connecting','conflict'].includes(sync.s)||!db.gcid?setModal({t:'settings'}):connect()} className={sec}>{offline?'אופליין | שמירה מקומית':sync.s==='ok'&&toolbarUnsaved?'⏳ ממתין לסנכרון':{off:'☁️ התחברות',connecting:'☁️ מתחבר…',ok:'✓ נשמר ב-Drive',saving:'☁️ שומר…',err:offline?'☁️ אופליין | שמירה מקומית':'☁️ התחברות מחדש',conflict:'⚠️ התנגשות בין מכשירים',fork:'⚠️ שתי גרסאות מקבילות',folderDecision:'☁️ נדרש חיבור',folderConflict:'⚠️ כמה תיקיות',fileConflict:'⚠️ כמה קבצים'}[sync.s]||'☁️'}</button><button onClick={onLock} className={sec}>↪ יציאה</button></div>
-   {page==='cal'&&<Cal {...{db,month,setMonth,setModal,cname}}/>}
-   {page==='clients'&&<Clients {...{db,setModal,setDeletion}}/>}
-   {page==='sums'&&<Sums {...{db,setModal,cname,setDeletion}}/>}
   </main>
   {modal?.t==='appt'&&<ApptModal {...{db,a:modal.a,onDirty:setFormDirty,onSave:saveAppt,onDel:id=>setDeletion({kind:'appt',id}),onClose:()=>setModal(null)}}/>}
   {modal?.t==='sum'&&<SumModal {...{db,up,a:modal.a,cname,onDirty:setSummaryDirty,onClose:()=>setModal(null),openSettings:()=>setModal({t:'settings'})}}/>}
@@ -330,7 +330,7 @@ function Cal({db,month,setMonth,setModal,cname}){
 
 function ApptModal({db,a,onSave,onDel,onClose,onDirty}){
  const [statusManuallySet,setStatusManuallySet]=useState(false);
- const [f,setF]=useState(()=>a.id?a:{...a,status:new Date(`${a.date}T${a.start}:00`)<=new Date()?'התקיים':'מתוכנן'}),[q,setQ]=useState('');
+ const [f,setF]=useState(()=>a.id?a:{...a,client:'',status:new Date(`${a.date}T${a.start}:00`)<=new Date()?'התקיים':'מתוכנן'}),[q,setQ]=useState('');
  const s=(k,v)=>{const next={...f,[k]:v};if(!f.id&&!statusManuallySet&&(k==='date'||k==='start')){const date=k==='date'?v:f.date,start=k==='start'?v:f.start;next.status=new Date(`${date}T${start}:00`)<=new Date()?'התקיים':'מתוכנן'}if(k==='status')setStatusManuallySet(true);setF(next);onDirty(Object.keys(next).some(key=>next[key]!==a[key]))};
  const list=db.clients.filter(c=>c.name.includes(q));
  const validDate=s=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const[y,m,d]=s.split('-').map(Number),dt=new Date(y,m-1,d);return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d};
@@ -338,7 +338,7 @@ function ApptModal({db,a,onSave,onDel,onClose,onDirty}){
  const timesOk=validDate(f.date)&&validTime(f.start)&&validTime(f.end)&&f.end>f.start;
  return <Modal title={f.id?'עריכת פגישה':'פגישה חדשה'} onClose={onClose}><div className="space-y-3">
   <input className={inp+' priv'} placeholder="חיפוש מטופל/ת…" value={q} onChange={e=>setQ(e.target.value)}/>
-  <select className={inp+' priv'} value={f.client} onChange={e=>s('client',e.target.value)}>{list.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+  <select className={inp+' priv '+(f.client?'':'text-slate-400')} value={f.client} onChange={e=>s('client',e.target.value)}><option value="" disabled>בחר מטופל</option>{list.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
   <input type="date" className={inp} value={f.date} onChange={e=>s('date',e.target.value)}/>
   <div className="flex gap-2"><input type="time" className={inp} value={f.start} onChange={e=>s('start',e.target.value)}/><input type="time" className={inp} value={f.end} onChange={e=>s('end',e.target.value)}/></div>
   <select className={inp} value={f.status} onChange={e=>s('status',e.target.value)}>{Object.keys(ST).map(x=><option key={x}>{x}</option>)}</select>
