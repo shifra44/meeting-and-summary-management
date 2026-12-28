@@ -428,7 +428,7 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
    <div className="noprint flex items-center gap-2"><span className="text-xs text-slate-400">{saved?'נשמר בדפדפן ✓':'טרם נשמר בדפדפן'}</span><button className={sec+' flex items-center gap-1'} onClick={()=>print()}><I n="print" s={16}/>הדפסה / PDF</button></div></div>
   <div className="grid md:grid-cols-3 gap-4"><div className="md:col-span-2 space-y-3">
    <div className="flex items-start gap-2">
-    <div className="relative group shrink-0">
+    <div className="relative group shrink-0 z-20">
      {recordingState==='idle'||recordingState==='recording'?<button type="button" onClick={recordingState==='recording'?()=>stopRecording(false):startRecording} title="הקלט כדי לתמלל" aria-label="הקלט כדי לתמלל" className={'w-11 h-11 rounded-full flex items-center justify-center text-white shadow-sm '+(recordingState==='recording'?'bg-red-600 recording-pulse':'bg-sage-600 hover:bg-sage-700')}>
       <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
      </button>:null}
