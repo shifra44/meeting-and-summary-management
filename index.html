@@ -357,7 +357,7 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
  const MAX_AUDIO_BYTES=14*1024*1024; // Base64 + JSON overhead keeps the request safely below 20 MB.
  const releaseMic=()=>{if(mediaStreamRef.current){mediaStreamRef.current.getTracks().forEach(t=>t.stop());mediaStreamRef.current=null}};
  const stopRecording=automatic=>{if(automatic)autoStopRef.current=true;const r=recorderRef.current;if(r&&r.state!=='inactive'){setRecordingState('stopping');try{r.stop()}catch(e){releaseMic();setRecordingState('idle')}}else releaseMic()};
- const cancelRecording=()=>{recordingIdRef.current++;cancelRecordingRef.current=true;audioChunksRef.current=[];setRecordedAudio(null);setRecordError('');setRecordNotice('');const r=recorderRef.current;if(r&&r.state!=='inactive'){try{r.stop()}catch(e){}}releaseMic();setRecordingState('idle')};
+ const cancelRecording=()=>{recordingIdRef.current++;cancelRecordingRef.current=true;audioChunksRef.current=[];setRecordedAudio(null);setRecordError('');setRecordNotice('');const r=recorderRef.current;recorderRef.current=null;if(r&&r.state!=='inactive'){try{r.stop()}catch(e){}}releaseMic();setRecordingState('idle')};
  const startRecording=async()=>{
   if(!db.key){setRecordError('לא הוגדר מפתח Gemini');return}
   const recordingId=++recordingIdRef.current;setRecordError('');setRecordNotice('');setRecordedAudio(null);setRecordingSeconds(0);cancelRecordingRef.current=false;autoStopRef.current=false;oversizeRef.current=false;audioChunksRef.current=[];
@@ -379,7 +379,7 @@ function SumModal({db,up,a,cname,onClose,openSettings,onDirty}){
     if(autoStopRef.current){setRecordNotice('ההקלטה נעצרה אוטומטית לאחר חמש דקות.');autoStopRef.current=false}
    };
    recorder.start(1000);setRecordingState('recording');
-  }catch(e){if(recordingId!==recordingIdRef.current)return;releaseMic();setRecordingState('idle');setRecordError('לא ניתן לגשת למיקרופון. לחצו על סמל המנעול או ההגדרות שליד שורת הכתובת, פתחו הרשאות אתר, שנו את הרשאת המיקרופון ל״אפשר״ ורעננו את הדף. ודאו שמחובר מיקרופון.')}
+  }catch(e){if(recordingId!==recordingIdRef.current)return;releaseMic();setRecordingState('idle');setRecordError(e.name==='NotSupportedError'||e.name==='TypeError'?'ההקלטה נתמכת בכרום. פתחו את האתר בדפדפן Chrome כדי להקליט.':'לא ניתן לגשת למיקרופון. לחצו על סמל המנעול או ההגדרות שליד שורת הכתובת, פתחו הרשאות אתר, שנו את הרשאת המיקרופון ל״אפשר״ ורעננו את הדף. ודאו שמחובר מיקרופון.')}
  };
  useEffect(()=>{if(recordingState!=='recording')return;const tick=setInterval(()=>setRecordingSeconds(v=>v+1),1000),limit=setTimeout(()=>stopRecording(true),300000);return()=>{clearInterval(tick);clearTimeout(limit)}},[recordingState]);
  useEffect(()=>()=>{recordingIdRef.current++;cancelRecordingRef.current=true;const r=recorderRef.current;if(r&&r.state!=='inactive'){try{r.stop()}catch(e){}}releaseMic()},[]);
